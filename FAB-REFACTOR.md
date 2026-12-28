@@ -62,6 +62,11 @@ ubuntuguard dbaudit report --input snapshot.json --format markdown --out dengbao
 
 `pytest tests/unit/test_db_audit.py -q` → 12 passed；全量 `pytest tests -q` → 186 passed。
 
+## 文档
+
+- 架构设计（dbaudit 模块图、审计流水线、规则与等保控制项映射、演练流程、快照 Schema）：[docs/DB_AUDIT_ARCHITECTURE.md](./docs/DB_AUDIT_ARCHITECTURE.md)
+- 合规运维 SOP（快照准备、审计执行、账号整改、健康巡检处置、备份恢复演练、等保报告闭环）：[docs/DB_AUDIT_SOP.md](./docs/DB_AUDIT_SOP.md)
+
 ## 命中 JD
 
 「数据库账号权限管理与安全审计、备份恢复演练、配合等保合规」。
