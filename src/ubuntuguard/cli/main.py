@@ -165,6 +165,59 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", metavar="PATH", help="write to a file instead of stdout"
     )
 
+    dbaudit_parser = subparsers.add_parser(
+        "dbaudit",
+        help="database account/privilege audit, backup drill and 等保 report export",
+    )
+    dbaudit_actions = dbaudit_parser.add_subparsers(
+        dest="dbaudit_action", metavar="ACTION"
+    )
+    dbaudit_audit = dbaudit_actions.add_parser(
+        "audit", help="audit DB accounts, health and backup from a snapshot JSON"
+    )
+    dbaudit_audit.add_argument("--input", metavar="PATH", help="snapshot JSON file")
+    dbaudit_audit.add_argument(
+        "--sample",
+        choices=("mysql", "postgres"),
+        default="mysql",
+        help="built-in simulated sample when --input is omitted (default: mysql)",
+    )
+    dbaudit_audit.add_argument(
+        "--fail-on",
+        choices=("none", "low", "medium", "high", "critical"),
+        help="exit with code 4 when findings reach this severity",
+    )
+    dbaudit_drill = dbaudit_actions.add_parser(
+        "drill", help="generate a backup & restore drill script"
+    )
+    dbaudit_drill.add_argument(
+        "--dialect", choices=("mysql", "postgres"), default="mysql"
+    )
+    dbaudit_drill.add_argument("--db-name", default="mes", help="database name")
+    dbaudit_drill.add_argument(
+        "--backup-dir",
+        default="/var/backups/ubuntuguard",
+        help="backup directory",
+    )
+    dbaudit_drill.add_argument("--out", metavar="PATH", required=True)
+    dbaudit_report = dbaudit_actions.add_parser(
+        "report", help="export the 等保 2.0 compliance report"
+    )
+    dbaudit_report.add_argument("--input", metavar="PATH", help="snapshot JSON file")
+    dbaudit_report.add_argument(
+        "--sample",
+        choices=("mysql", "postgres"),
+        default="mysql",
+        help="built-in simulated sample when --input is omitted (default: mysql)",
+    )
+    dbaudit_report.add_argument(
+        "--format",
+        choices=("markdown", "html", "json"),
+        default="markdown",
+        help="report format (default: markdown)",
+    )
+    dbaudit_report.add_argument("--out", metavar="PATH", help="write to a file")
+
     export_parser = subparsers.add_parser(
         "export", help="export configuration to other tooling"
     )
@@ -317,6 +370,27 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "report":
             return commands.cmd_report(config, args.json, args.format, args.out)
+
+        if args.command == "dbaudit":
+            if getattr(args, "dbaudit_action", None) not in {"audit", "drill", "report"}:
+                print(
+                    "ubuntuguard: error: missing dbaudit action (audit|drill|report)",
+                    file=sys.stderr,
+                )
+                return int(ExitCode.USAGE)
+            return commands.cmd_dbaudit(
+                config,
+                args.json,
+                args.dbaudit_action,
+                input_path=getattr(args, "input", None),
+                sample=getattr(args, "sample", "mysql"),
+                dialect=getattr(args, "dialect", "mysql"),
+                db_name=getattr(args, "db_name", "mes"),
+                backup_dir=getattr(args, "backup_dir", "/var/backups/ubuntuguard"),
+                fmt=getattr(args, "format", "markdown"),
+                out=getattr(args, "out", None),
+                fail_on=getattr(args, "fail_on", None),
+            )
 
         if args.command == "export":
             return commands.cmd_export(

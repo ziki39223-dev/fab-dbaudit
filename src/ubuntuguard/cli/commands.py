@@ -789,3 +789,80 @@ def cmd_config_validate(config: Config, as_json: bool) -> int:
         for warning in config.warnings:
             print(f"  warning: {warning}")
     return int(ExitCode.OK)
+
+
+def cmd_dbaudit(
+    config: Config,
+    as_json: bool,
+    action: str,
+    *,
+    input_path: str | None = None,
+    sample: str = "mysql",
+    dialect: str = "mysql",
+    db_name: str = "mes",
+    backup_dir: str = "/var/backups/ubuntuguard",
+    fmt: str = "markdown",
+    out: str | None = None,
+    fail_on: str | None = None,
+) -> int:
+    """Fab 主机与数据库合规审计：账号权限审计 / 备份恢复演练脚本 / 等保报告导出。"""
+    del config  # 审计逻辑不依赖 UbuntuGuard 主配置
+    from ..dbaudit import (
+        build_dengbao_report,
+        load_sample_snapshot,
+        load_snapshot,
+        render_audit_text,
+        render_dengbao_html,
+        render_dengbao_markdown,
+        render_drill_script,
+        result_to_dict,
+        run_db_audit,
+    )
+
+    if action == "audit":
+        snapshot = load_snapshot(Path(input_path)) if input_path else load_sample_snapshot(sample)
+        result = run_db_audit(snapshot)
+        if as_json:
+            print(json.dumps(result_to_dict(result), ensure_ascii=False, indent=2))
+        else:
+            print(render_audit_text(result))
+        if fail_on and meets_threshold(result.findings, fail_on):
+            return int(ExitCode.AUDIT_FINDINGS)
+        return int(ExitCode.OK)
+
+    if action == "drill":
+        script = render_drill_script(dialect, db_name=db_name, backup_dir=backup_dir)
+        target = Path(out) if out else Path(f"db_backup_drill_{dialect}.sh")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(script, encoding="utf-8", newline="\n")
+        if as_json:
+            print(
+                json.dumps(
+                    {"dialect": dialect, "script": str(target)}, ensure_ascii=False
+                )
+            )
+        else:
+            print(f"已生成数据库备份与恢复演练脚本：{target}")
+        return int(ExitCode.OK)
+
+    snapshot = load_snapshot(Path(input_path)) if input_path else load_sample_snapshot(sample)
+    result = run_db_audit(snapshot)
+    report = build_dengbao_report(result, snapshot)
+    if fmt == "json":
+        content = json.dumps(report, ensure_ascii=False, indent=2)
+    elif fmt == "html":
+        content = render_dengbao_html(report)
+    else:
+        content = render_dengbao_markdown(report)
+
+    if out:
+        target = Path(out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8", newline="\n")
+        if as_json:
+            print(json.dumps({"format": fmt, "out": str(target)}, ensure_ascii=False))
+        else:
+            print(f"已导出等保检查报告（{fmt}）：{target}")
+    else:
+        print(content)
+    return int(ExitCode.OK)
