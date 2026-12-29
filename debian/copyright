@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: ubuntuguard
-Source: https://github.com/ziki39223-dev/UbuntuGuard
+Source: https://github.com/ziki39223-dev/fab-dbaudit
 
 Files: *
 Copyright: 2026 ziki39223-dev

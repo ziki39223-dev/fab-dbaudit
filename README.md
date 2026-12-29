@@ -1,7 +1,7 @@
 # UbuntuGuard
 
-[![CI](https://github.com/ziki39223-dev/UbuntuGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/ziki39223-dev/UbuntuGuard/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ziki39223-dev/UbuntuGuard)](https://github.com/ziki39223-dev/UbuntuGuard/releases/latest)
+[![CI](https://github.com/ziki39223-dev/fab-dbaudit/actions/workflows/ci.yml/badge.svg)](https://github.com/ziki39223-dev/fab-dbaudit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ziki39223-dev/fab-dbaudit)](https://github.com/ziki39223-dev/fab-dbaudit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 面向 Ubuntu 22.04 / 24.04 的自动化安全运维与主机健康保障 CLI 工具。
@@ -26,14 +26,14 @@ UbuntuGuard 不重写审计引擎、监控栈与 IDS：
 
 ```bash
 # 1. 签名 APT 仓库（当前提供 noble / Ubuntu 24.04 包）
-sudo curl -fsSL https://ziki39223-dev.github.io/UbuntuGuard/ubuntuguard-archive-keyring.gpg \
+sudo curl -fsSL https://ziki39223-dev.github.io/fab-dbaudit/ubuntuguard-archive-keyring.gpg \
   -o /usr/share/keyrings/ubuntuguard-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/ubuntuguard-archive-keyring.gpg] https://ziki39223-dev.github.io/UbuntuGuard noble main" \
+echo "deb [signed-by=/usr/share/keyrings/ubuntuguard-archive-keyring.gpg] https://ziki39223-dev.github.io/fab-dbaudit noble main" \
   | sudo tee /etc/apt/sources.list.d/ubuntuguard.list
 sudo apt update && sudo apt install ubuntuguard
 
 # 2. 源码 / 虚拟环境（22.04 与 24.04 均可）
-python3 -m venv /opt/ug && /opt/ug/bin/pip install "git+https://github.com/ziki39223-dev/UbuntuGuard.git@v1.1.0"
+python3 -m venv /opt/ug && /opt/ug/bin/pip install "git+https://github.com/ziki39223-dev/fab-dbaudit.git@v1.1.0"
 
 # 3. 离线 deb（Release 附件，Ubuntu 24.04）
 sudo apt install ./ubuntuguard_1.1.0-1_all.deb

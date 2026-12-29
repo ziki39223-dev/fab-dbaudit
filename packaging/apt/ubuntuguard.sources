@@ -1,5 +1,5 @@
 Types: deb
-URIs: https://ziki39223-dev.github.io/UbuntuGuard
+URIs: https://ziki39223-dev.github.io/fab-dbaudit
 Suites: noble
 Components: main
 Architectures: amd64

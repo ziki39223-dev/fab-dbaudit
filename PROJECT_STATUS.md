@@ -43,7 +43,7 @@
 
 ## 进行中
 
-无。v1.1.0 已发布：https://github.com/ziki39223-dev/UbuntuGuard/releases/tag/v1.1.0
+无。v1.1.0 已发布：https://github.com/ziki39223-dev/fab-dbaudit/releases/tag/v1.1.0
 
 ## 后续可选事项
 

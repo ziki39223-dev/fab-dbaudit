@@ -1,7 +1,7 @@
 # UbuntuGuard
 
-[![CI](https://github.com/ziki39223-dev/UbuntuGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/ziki39223-dev/UbuntuGuard/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ziki39223-dev/UbuntuGuard)](https://github.com/ziki39223-dev/UbuntuGuard/releases/latest)
+[![CI](https://github.com/ziki39223-dev/fab-dbaudit/actions/workflows/ci.yml/badge.svg)](https://github.com/ziki39223-dev/fab-dbaudit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ziki39223-dev/fab-dbaudit)](https://github.com/ziki39223-dev/fab-dbaudit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Security operations for Ubuntu hosts in one CLI**: collect → audit against a 40-rule CIS-mapped baseline → plan and apply reversible hardening → detect login and integrity anomalies → monitor health → verify backups → render a self-contained report.
@@ -32,14 +32,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for abstractions and safety boundaries.
 
 ```bash
 # 1. Signed APT repository (Ubuntu 24.04 / noble)
-sudo curl -fsSL https://ziki39223-dev.github.io/UbuntuGuard/ubuntuguard-archive-keyring.gpg \
+sudo curl -fsSL https://ziki39223-dev.github.io/fab-dbaudit/ubuntuguard-archive-keyring.gpg \
   -o /usr/share/keyrings/ubuntuguard-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/ubuntuguard-archive-keyring.gpg] https://ziki39223-dev.github.io/UbuntuGuard noble main" \
+echo "deb [signed-by=/usr/share/keyrings/ubuntuguard-archive-keyring.gpg] https://ziki39223-dev.github.io/fab-dbaudit noble main" \
   | sudo tee /etc/apt/sources.list.d/ubuntuguard.list
 sudo apt update && sudo apt install ubuntuguard
 
 # 2. Source or virtualenv (22.04 and 24.04)
-python3 -m venv /opt/ug && /opt/ug/bin/pip install "git+https://github.com/ziki39223-dev/UbuntuGuard.git@v1.1.0"
+python3 -m venv /opt/ug && /opt/ug/bin/pip install "git+https://github.com/ziki39223-dev/fab-dbaudit.git@v1.1.0"
 
 # 3. Offline deb from the release page (Ubuntu 24.04)
 sudo apt install ./ubuntuguard_1.1.0-1_all.deb

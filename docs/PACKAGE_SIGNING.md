@@ -41,7 +41,7 @@ apt-repo/
 
 ## 发布到 GitHub Pages
 
-仓库已发布到 `gh-pages` 分支，Pages 源为 `gh-pages` 根目录，访问地址 `https://ziki39223-dev.github.io/UbuntuGuard/`。
+仓库已发布到 `gh-pages` 分支，Pages 源为 `gh-pages` 根目录，访问地址 `https://ziki39223-dev.github.io/fab-dbaudit/`。
 
 ```bash
 # 重建并更新 gh-pages（在临时目录构造提交，避免污染主分支）
@@ -60,7 +60,7 @@ cd /tmp/uguard-ghp && git checkout --orphan gh-pages && git add -A \
 
 ```bash
 # 1. 导入公钥
-sudo curl -fsSL https://ziki39223-dev.github.io/UbuntuGuard/ubuntuguard-archive-keyring.gpg \
+sudo curl -fsSL https://ziki39223-dev.github.io/fab-dbaudit/ubuntuguard-archive-keyring.gpg \
   -o /usr/share/keyrings/ubuntuguard-archive-keyring.gpg
 
 # 2. 添加源（deb822，Ubuntu 24.04）
@@ -74,7 +74,7 @@ sudo apt update && sudo apt install ubuntuguard
 
 ```text
 deb [signed-by=/usr/share/keyrings/ubuntuguard-archive-keyring.gpg] \
-  https://ziki39223-dev.github.io/UbuntuGuard noble main
+  https://ziki39223-dev.github.io/fab-dbaudit noble main
 ```
 
 ## 签名验证
