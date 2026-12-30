@@ -39,6 +39,19 @@
   - 支持 markdown / html / json 输出；HTML 对证据内容做转义
   - 示例产物：`examples/dengbao-report-demo.html`、`examples/dengbao-report-demo.md`
 
+## M6 增补（真实数据库只读采集器 + 配置合规规则）
+
+- [x] **`dbaudit collect` 采集器**（`dbaudit/collector.py`）
+  - 通过本机 `mysql` / `psql` 客户端执行只读查询，生成与 `--input` 兼容的快照 JSON（**不引入新 Python 依赖**）
+  - MySQL：`mysql.user` 账号与 `SHOW GRANTS` 权限解析、`max_connections/Threads_connected/Threads_running`、`bind_address/local_infile`、`information_schema.PROCESSLIST`（慢查询）、`innodb_trx`（长事务）、`sys.innodb_lock_waits`（锁等待）
+  - PostgreSQL：`pg_roles + pg_authid` 角色、`pg_hba_file_rules`、`pg_settings(ssl/max_connections)`、`pg_stat_activity` 状态/慢查询/锁等待/长事务
+  - 口令仅通过环境变量传入（`--password-env`，默认 `MYSQL_PWD` / `PGPASSWORD`），不出现在命令行参数
+  - 可选查询（慢查询/锁等待/长事务/pg_hba）失败不中断采集，记录在 `collection_warnings`；缺失客户端返回退出码 8
+  - 备份元数据通过 `--last-backup-at` / `--last-drill-at` / `--backup-schedule` 补充（无则 `backup.enabled=false`，由规则提示补齐）
+- [x] **配置合规规则**：`DB-MYSQL-BIND-WILDCARD`（HIGH，`bind_address` 为 `0.0.0.0/::/*`）、`DB-MYSQL-LOCAL-INFILE`（MEDIUM）、`DB-PG-SSL-OFF`（MEDIUM，映射等保 8.1.4.1）；快照未采集 `config` 时字段为 `None`，不触发规则（兼容旧快照）
+- [x] **测试**：`test_db_audit.py` 新增 6 个测试（配置规则/向后兼容、解析函数、MySQL 采集端到端、PG 采集端到端、缺失 CLI 依赖识别、CLI `collect` + 产物审计）；修复靠绝对日期判定的备份新鲜度用例（改用相对当前时间）
+- [x] **示例产物**：重新生成 `examples/dengbao-report-demo.html/.md`（包含新配置规则问题项）
+
 ## CLI 用法
 
 ```bash
@@ -54,13 +67,23 @@ ubuntuguard dbaudit drill --dialect postgres --db-name mes --out scripts/db_back
 # 3. 导出等保检查报告
 ubuntuguard dbaudit report --sample mysql --format html --out dengbao-report.html
 ubuntuguard dbaudit report --input snapshot.json --format markdown --out dengbao-report.md
+
+# 4. 只读采集真实数据库快照（需本机 mysql / psql 客户端；口令走环境变量）
+export MYSQL_PWD='<只读账号口令>'
+ubuntuguard dbaudit collect --dialect mysql --host 127.0.0.1 --port 3306 --user audit_ro \
+  --hostname db-mes-01 --out snapshot.json
+export PGPASSWORD='<只读账号口令>'
+ubuntuguard dbaudit collect --dialect postgres --host 127.0.0.1 --port 5432 --user audit_ro --database mes \
+  --last-backup-at 2026-12-28T02:00:00+00:00 --last-drill-at 2026-12-20T02:00:00+00:00 \
+  --out pg-snapshot.json
+ubuntuguard --json dbaudit audit --input snapshot.json --fail-on high
 ```
 
-快照 JSON 字段：`dialect`（mysql/postgres）、`hostname`、`accounts`（`user`/`role`、`host`、`password_set`、`privileges`、`grant_option`、`locked`、`is_superuser`、`can_create_role`、`can_create_db`）、`pg_hba`、`health`（`max_connections`、`current_connections`、`slow_queries`、`lock_waits`、`long_transactions`）、`backup`（`enabled`、`last_backup_at`、`last_restore_drill_at`、`schedule`）。
+快照 JSON 字段：`dialect`（mysql/postgres）、`hostname`、`accounts`（`user`/`role`、`host`、`password_set`、`privileges`、`grant_option`、`locked`、`is_superuser`、`can_create_role`、`can_create_db`）、`pg_hba`、`health`（`max_connections`、`current_connections`、`slow_queries`、`lock_waits`、`long_transactions`）、`config`（`bind_address`、`local_infile`、`ssl`，未采集可省略）、`backup`（`enabled`、`last_backup_at`、`last_restore_drill_at`、`schedule`）。`dbaudit collect` 产物额外带 `simulated=false`、`collected_at`，可选查询失败时带 `collection_warnings`。
 
 ## 测试
 
-`pytest tests/unit/test_db_audit.py -q` → 12 passed；全量 `pytest tests -q` → 186 passed。
+`pytest tests/unit/test_db_audit.py -q` → 18 passed；全量 `pytest tests -q` → 192 passed。
 
 ## 文档
 
@@ -73,4 +96,4 @@ ubuntuguard dbaudit report --input snapshot.json --format markdown --out dengbao
 
 ## 底线声明
 
-审计对象为本地测试库或离线快照中的模拟样例数据，不连接任何生产数据库；等保报告为技术自查参考，非官方测评结论。
+审计对象为本地测试库、离线快照中的模拟样例数据，或通过 `dbaudit collect` 在授权下只读采集的测试/预发库快照；不直接连接任何生产数据库；等保报告为技术自查参考，非官方测评结论。

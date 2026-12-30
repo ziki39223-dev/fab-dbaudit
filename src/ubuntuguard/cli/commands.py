@@ -804,8 +804,17 @@ def cmd_dbaudit(
     fmt: str = "markdown",
     out: str | None = None,
     fail_on: str | None = None,
+    host: str = "127.0.0.1",
+    port: int | None = None,
+    user: str | None = None,
+    password_env: str | None = None,
+    database: str = "",
+    hostname: str | None = None,
+    last_backup_at: str | None = None,
+    last_drill_at: str | None = None,
+    backup_schedule: str = "",
 ) -> int:
-    """Fab 主机与数据库合规审计：账号权限审计 / 备份恢复演练脚本 / 等保报告导出。"""
+    """Fab 主机与数据库合规审计：账号权限审计 / 快照采集 / 备份恢复演练脚本 / 等保报告导出。"""
     del config  # 审计逻辑不依赖 UbuntuGuard 主配置
     from ..dbaudit import (
         build_dengbao_report,
@@ -818,6 +827,56 @@ def cmd_dbaudit(
         result_to_dict,
         run_db_audit,
     )
+
+    if action == "collect":
+        from ..dbaudit.collector import CollectorError, collect_snapshot
+
+        env_name = password_env or ("PGPASSWORD" if dialect == "postgres" else "MYSQL_PWD")
+        password = os.environ.get(env_name, "")
+        db_user = user or ("postgres" if dialect == "postgres" else "root")
+        db_port = port or (5432 if dialect == "postgres" else 3306)
+        try:
+            snapshot_data = collect_snapshot(
+                dialect,
+                host=host,
+                port=db_port,
+                user=db_user,
+                password=password,
+                database=database,
+                hostname=hostname,
+                last_backup_at=last_backup_at,
+                last_drill_at=last_drill_at,
+                backup_schedule=backup_schedule,
+            )
+        except CollectorError as exc:
+            print(f"ubuntuguard: error: dbaudit collect 失败：{exc}", file=sys.stderr)
+            return int(ExitCode.MISSING_DEPENDENCY if exc.dependency else ExitCode.INTERNAL)
+        target = Path(out) if out else Path(f"db_snapshot_{dialect}.json")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(snapshot_data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        warnings = snapshot_data.get("collection_warnings", [])
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "dialect": snapshot_data["dialect"],
+                        "out": str(target),
+                        "accounts": len(snapshot_data.get("accounts", [])),
+                        "warnings": warnings,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(
+                f"已采集数据库快照：{target}（{snapshot_data['dialect']}，"
+                f"账号 {len(snapshot_data.get('accounts', []))} 个）"
+            )
+            for warning in warnings:
+                print(f"  warning: {warning}")
+        return int(ExitCode.OK)
 
     if action == "audit":
         snapshot = load_snapshot(Path(input_path)) if input_path else load_sample_snapshot(sample)

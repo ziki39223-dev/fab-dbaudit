@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from ..models import Finding, Severity
-from .models import DbAccount, DbHealth, DbSnapshot
+from .models import DbAccount, DbConfig, DbHealth, DbSnapshot
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 HIGH_RISK_MYSQL_PRIVS = {
@@ -23,6 +23,57 @@ HIGH_RISK_MYSQL_PRIVS = {
 
 REF_MYSQL = ("CIS MySQL 5.7/8.0 Benchmark 4.x 用户权限", "等保 2.0 8.1.4.2 访问控制")
 REF_PG = ("CIS PostgreSQL Benchmark 角色与认证", "等保 2.0 8.1.4.1 身份鉴别")
+
+WILDCARD_BIND_ADDRESSES = {"0.0.0.0", "::", "*", "[::]", "0.0.0.0/0"}
+
+
+def audit_mysql_config(config: DbConfig) -> list[Finding]:
+    """MySQL 安全配置规则（字段未采集时跳过）。"""
+    findings: list[Finding] = []
+    bind = (config.bind_address or "").strip().lower()
+    if bind and bind in WILDCARD_BIND_ADDRESSES:
+        findings.append(
+            Finding(
+                id="DB-MYSQL-BIND-WILDCARD",
+                title=f"MySQL 监听地址为通配地址：{config.bind_address}",
+                severity=Severity.HIGH,
+                category="database-config",
+                evidence={"bind_address": config.bind_address},
+                remediation="在 my.cnf 设置 bind-address 为业务网段/回环地址（如 10.10.0.5），并用防火墙限制 3306 来源。",
+                references=("CIS MySQL 8.0 Benchmark 2.x 网络配置", "等保 2.0 8.1.4.2 访问控制"),
+            )
+        )
+    if config.local_infile is True:
+        findings.append(
+            Finding(
+                id="DB-MYSQL-LOCAL-INFILE",
+                title="MySQL 启用了 local_infile",
+                severity=Severity.MEDIUM,
+                category="database-config",
+                evidence={"local_infile": True},
+                remediation="设置 local_infile=OFF；确需导入时在受控窗口临时开启，并避免授予业务账号 FILE 权限。",
+                references=("CIS MySQL 8.0 Benchmark 3.x 安全配置",),
+            )
+        )
+    return findings
+
+
+def audit_postgres_config(config: DbConfig) -> list[Finding]:
+    """PostgreSQL 安全配置规则（字段未采集时跳过）。"""
+    findings: list[Finding] = []
+    if config.ssl is False:
+        findings.append(
+            Finding(
+                id="DB-PG-SSL-OFF",
+                title="PostgreSQL 未启用 SSL/TLS",
+                severity=Severity.MEDIUM,
+                category="database-config",
+                evidence={"ssl": False},
+                remediation="在 postgresql.conf 设置 ssl=on 并部署证书，pg_hba.conf 远程连接使用 hostssl + scram-sha-256。",
+                references=("CIS PostgreSQL Benchmark 传输加密", "等保 2.0 8.1.4.1 身份鉴别"),
+            )
+        )
+    return findings
 
 
 def _norm_privs(privileges: tuple[str, ...]) -> set[str]:

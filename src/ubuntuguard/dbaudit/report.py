@@ -47,6 +47,7 @@ def _control_for(finding_id: str) -> str:
         "DB-MYSQL-ANON-ACCOUNT",
         "DB-PG-NO-PASSWORD",
         "DB-PG-TRUST-HBA",
+        "DB-PG-SSL-OFF",
     }:
         return "8.1.4.1"
     if finding_id.startswith("DB-HEALTH-"):

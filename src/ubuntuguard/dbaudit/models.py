@@ -1,4 +1,4 @@
-"""数据库合规审计数据模型（离线快照，不连接真实数据库）。"""
+"""数据库合规审计数据模型（离线快照或 CLI 只读采集快照，不直接连接生产数据库）。"""
 
 from __future__ import annotations
 
@@ -64,6 +64,15 @@ class BackupInfo:
 
 
 @dataclass(frozen=True)
+class DbConfig:
+    """数据库安全配置项（字段为 None 表示快照未采集，不参与规则判定）。"""
+
+    bind_address: str | None = None
+    local_infile: bool | None = None
+    ssl: bool | None = None
+
+
+@dataclass(frozen=True)
 class DbSnapshot:
     """一次数据库审计快照。dialect 为 mysql 或 postgres。"""
 
@@ -73,4 +82,5 @@ class DbSnapshot:
     health: DbHealth = field(default_factory=DbHealth)
     pg_hba_rules: tuple[str, ...] = ()
     backup: BackupInfo = field(default_factory=BackupInfo)
+    config: DbConfig = field(default_factory=DbConfig)
     simulated: bool = True

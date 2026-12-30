@@ -217,6 +217,43 @@ def build_parser() -> argparse.ArgumentParser:
         help="report format (default: markdown)",
     )
     dbaudit_report.add_argument("--out", metavar="PATH", help="write to a file")
+    dbaudit_collect = dbaudit_actions.add_parser(
+        "collect",
+        help="collect a snapshot from a live MySQL/PostgreSQL via local CLI client",
+    )
+    dbaudit_collect.add_argument(
+        "--dialect", choices=("mysql", "postgres"), default="mysql"
+    )
+    dbaudit_collect.add_argument("--host", default="127.0.0.1", help="database host")
+    dbaudit_collect.add_argument(
+        "--port", type=int, default=None, help="database port (default: 3306/5432)"
+    )
+    dbaudit_collect.add_argument(
+        "--user", default=None, help="database user (default: root/postgres)"
+    )
+    dbaudit_collect.add_argument(
+        "--password-env",
+        default=None,
+        help="environment variable holding the password (default: MYSQL_PWD / PGPASSWORD)",
+    )
+    dbaudit_collect.add_argument(
+        "--database", default="", help="database name (postgres default: postgres)"
+    )
+    dbaudit_collect.add_argument(
+        "--hostname", default=None, help="label written to snapshot hostname"
+    )
+    dbaudit_collect.add_argument(
+        "--last-backup-at", default=None, help="last backup time (ISO 8601)"
+    )
+    dbaudit_collect.add_argument(
+        "--last-drill-at", default=None, help="last restore drill time (ISO 8601)"
+    )
+    dbaudit_collect.add_argument(
+        "--backup-schedule", default="", help="backup schedule description"
+    )
+    dbaudit_collect.add_argument(
+        "--out", metavar="PATH", required=True, help="write snapshot JSON to file"
+    )
 
     export_parser = subparsers.add_parser(
         "export", help="export configuration to other tooling"
@@ -372,9 +409,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return commands.cmd_report(config, args.json, args.format, args.out)
 
         if args.command == "dbaudit":
-            if getattr(args, "dbaudit_action", None) not in {"audit", "drill", "report"}:
+            if getattr(args, "dbaudit_action", None) not in {
+                "audit",
+                "drill",
+                "report",
+                "collect",
+            }:
                 print(
-                    "ubuntuguard: error: missing dbaudit action (audit|drill|report)",
+                    "ubuntuguard: error: missing dbaudit action (audit|drill|report|collect)",
                     file=sys.stderr,
                 )
                 return int(ExitCode.USAGE)
@@ -390,6 +432,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 fmt=getattr(args, "format", "markdown"),
                 out=getattr(args, "out", None),
                 fail_on=getattr(args, "fail_on", None),
+                host=getattr(args, "host", "127.0.0.1"),
+                port=getattr(args, "port", None),
+                user=getattr(args, "user", None),
+                password_env=getattr(args, "password_env", None),
+                database=getattr(args, "database", ""),
+                hostname=getattr(args, "hostname", None),
+                last_backup_at=getattr(args, "last_backup_at", None),
+                last_drill_at=getattr(args, "last_drill_at", None),
+                backup_schedule=getattr(args, "backup_schedule", ""),
             )
 
         if args.command == "export":

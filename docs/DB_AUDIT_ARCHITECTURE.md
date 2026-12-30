@@ -1,7 +1,7 @@
 # UbuntuGuard 数据库合规审计（fab-dbaudit 分支）— 架构设计
 
 > 在 UbuntuGuard 既有 40 条 CIS 基线审计与可逆加固 CLI 之上，新增 `dbaudit` 子包与 `ubuntuguard dbaudit` 子命令。
-> 审计对象为本地测试库或离线快照中的**模拟样例数据**，不连接生产数据库；等保报告为技术自查参考，非官方测评结论。
+> 审计对象为本地测试库、离线快照中的**模拟样例数据**，或通过 `dbaudit collect` 经本机 CLI 只读采集的授权库快照，不直接连接生产数据库；等保报告为技术自查参考，非官方测评结论。
 
 ## 1. 与 UbuntuGuard 主体的关系
 
@@ -17,12 +17,16 @@ flowchart LR
         ENGINE["engine.py<br/>run_db_audit / DbAuditResult"]
         REPORT["report.py<br/>文本渲染 + 等保 2.0 报告"]
         DRILL["drill.py<br/>备份与恢复演练脚本生成"]
+        COLLECT["collector.py<br/>本机 mysql/psql 只读采集 → 快照 JSON"]
     end
 
     CMD --> LOADER
     CMD --> ENGINE
     CMD --> REPORT
     CMD --> DRILL
+    CMD --> COLLECT
+    COLLECT -- "输出快照 JSON（--out）" --> LOADER
+    COLLECT -- "经本机 CLI 只读查询" --> DB["MySQL / PostgreSQL<br/>（授权测试/预发库）"]
     LOADER --> MODELS
     RULES --> MODELS
     ENGINE --> RULES
@@ -30,22 +34,23 @@ flowchart LR
     RULES -- "复用 Finding / Severity" --> CORE["models.py（根）"]
 ```
 
-- 不修改既有基线规则、加固动作与 CLI 契约；仅新增子命令 `dbaudit`（`audit` / `drill` / `report` 三个动作）。
+- 不修改既有基线规则、加固动作与 CLI 契约；仅新增子命令 `dbaudit`（`audit` / `drill` / `report` / `collect` 四个动作）。
 - 复用 `ubuntuguard.models.Finding` 与 `Severity`，`--fail-on` 复用 `security.baseline.meets_threshold` 与退出码 `ExitCode.AUDIT_FINDINGS = 4`。
-- 不引入新第三方依赖（仍仅依赖 PyYAML）。
+- 不引入新第三方依赖（仍仅依赖 PyYAML；采集器通过本机 `mysql` / `psql` 客户端执行只读查询）。
 
 ## 2. 模块职责
 
 | 文件 | 职责 |
 |---|---|
-| `dbaudit/models.py` | 不可变数据模型：`DbAccount`（user/role、host、password_set、privileges、grant_option、locked、is_superuser、can_create_role、can_create_db、conn_limit）、`SlowQuery`、`LockWait`、`LongTransaction`、`DbHealth`、`BackupInfo`、`DbSnapshot` |
+| `dbaudit/models.py` | 不可变数据模型：`DbAccount`（user/role、host、password_set、privileges、grant_option、locked、is_superuser、can_create_role、can_create_db、conn_limit）、`SlowQuery`、`LockWait`、`LongTransaction`、`DbHealth`、`DbConfig`（bind_address/local_infile/ssl，`None`=未采集）、`BackupInfo`、`DbSnapshot` |
 | `dbaudit/loader.py` | `snapshot_from_dict`（字段缺失时安全默认）、`load_snapshot(path)`、`load_sample_snapshot(dialect)`；内置 `mysql` / `postgres` 两套模拟样例（`simulated=true`） |
-| `dbaudit/rules.py` | 纯函数规则：`audit_mysql_accounts`、`audit_postgres_accounts`、`audit_db_health`、`audit_backup` |
+| `dbaudit/collector.py` | `collect_mysql` / `collect_postgres` / `collect_snapshot`：调用本机 CLI 执行只读 SQL；`run_cli` 执行与错误包装（缺失客户端 `dependency=True`）；纯函数解析 `parse_mysql_*` / `parse_pg_*` / `parse_kv`；可选查询失败降级为 `collection_warnings` |
+| `dbaudit/rules.py` | 纯函数规则：`audit_mysql_accounts`、`audit_postgres_accounts`、`audit_mysql_config`、`audit_postgres_config`、`audit_db_health`、`audit_backup` |
 | `dbaudit/engine.py` | `run_db_audit(snapshot, now=None, slow_query_threshold_sec=2.0)` 汇总规则；`result_to_dict` 序列化；`by_severity` 统计 |
 | `dbaudit/drill.py` | `render_drill_script(dialect, db_name, backup_dir)` 生成 bash 演练脚本（MySQL / PostgreSQL） |
 | `dbaudit/report.py` | `render_audit_text`、`build_dengbao_report`、`render_dengbao_markdown`、`render_dengbao_html`（HTML 转义证据，防注入） |
-| `dbaudit/__init__.py` | 对外导出 |
-| `cli/main.py` + `cli/commands.py` | 解析 `dbaudit audit/drill/report` 参数并调用上述函数；控制退出码 |
+| `dbaudit/__init__.py` | 对外导出（含 `DbConfig`、`CollectorError`、`collect_snapshot`、`collect_postgres`、`run_cli`） |
+| `cli/main.py` + `cli/commands.py` | 解析 `dbaudit audit/drill/report/collect` 参数并调用上述函数；控制退出码 |
 
 ## 3. 审计流水线
 
@@ -65,6 +70,23 @@ flowchart TD
     H -- "audit" --> T["render_audit_text / JSON<br/>可选 --fail-on → 退出码 4"]
     H -- "report" --> REP["build_dengbao_report<br/>按控制项归类 + 评分 + 结论"]
     REP --> OUT["markdown / html / json 输出或落盘"]
+```
+
+### 3.1 快照采集流程（`dbaudit collect`，M6）
+
+```mermaid
+flowchart TD
+    A["ubuntuguard dbaudit collect --dialect mysql|postgres<br/>--host --port --user --password-env --out snapshot.json"] --> B["口令从环境变量读取（MYSQL_PWD / PGPASSWORD）<br/>不进入命令行参数"]
+    B --> C{"dialect"}
+    C -- mysql --> M1["mysql --batch --skip-column-names -e SQL"]
+    C -- postgres --> P1["psql -At -F 制表符 -v ON_ERROR_STOP=1 -c SQL"]
+    M1 --> M2["mysql.user + SHOW GRANTS<br/>SHOW GLOBAL VARIABLES/STATUS<br/>PROCESSLIST / innodb_trx / sys.innodb_lock_waits"]
+    P1 --> P2["pg_roles+pg_authid / pg_hba_file_rules<br/>pg_settings / pg_stat_activity"]
+    M2 --> D["纯函数解析 parse_*<br/>可选查询失败记入 collection_warnings"]
+    P2 --> D
+    D --> E["组装快照 JSON（simulated=false, collected_at）<br/>写入 --out 文件"]
+    E --> F["dbaudit audit --input snapshot.json<br/>供 SOP-02 审计与 SOP-06 报告使用"]
+    D -- "缺失 mysql/psql 客户端" --> X["CollectorError(dependency=True)<br/>退出码 8 MISSING_DEPENDENCY"]
 ```
 
 ## 4. 规则清单与等保控制项映射
@@ -95,6 +117,14 @@ flowchart TD
 | `DB-BACKUP-MISSING` | `backup.enabled=false` | HIGH |
 | `DB-BACKUP-STALE` | 最近备份为空或距今 > 1 天 | MEDIUM |
 | `DB-BACKUP-DRILL-MISSING` | 最近恢复演练为空或距今 > 90 天 | MEDIUM |
+
+### 4.3 配置合规规则（M6，字段未采集为 `None` 时跳过）
+
+| 规则 ID | 适用 | 触发条件 | 级别 | 等保控制项 |
+|---|---|---|---|---|
+| `DB-MYSQL-BIND-WILDCARD` | MySQL | `config.bind_address` 为 `0.0.0.0 / :: / * / [::]` | HIGH | 8.1.4.2 访问控制 |
+| `DB-MYSQL-LOCAL-INFILE` | MySQL | `config.local_infile=true` | MEDIUM | 8.1.4.2 访问控制 |
+| `DB-PG-SSL-OFF` | PostgreSQL | `config.ssl=false` | MEDIUM | 8.1.4.1 身份鉴别 |
 
 健康类规则归类到等保控制项 `8.1.4.3 安全审计与运维巡检`，备份类归类到 `8.1.4.4 数据备份恢复`。
 
@@ -161,6 +191,11 @@ flowchart TD
     "lock_waits": [{"waiting_pid": 1024, "blocking_pid": 998, "wait_sec": 35.0, "relation": "lot_record"}],
     "long_transactions": [{"pid": 998, "duration_sec": 120.0, "user": "app_mes", "state": "RUNNING"}]
   },
+  "config": {
+    "bind_address": "0.0.0.0",
+    "local_infile": true,
+    "ssl": false
+  },
   "backup": {
     "enabled": true,
     "last_backup_at": "2026-12-20T02:00:00+00:00",
@@ -170,7 +205,7 @@ flowchart TD
 }
 ```
 
-PostgreSQL 快照可用 `role` 代替 `user`，`dialect` 支持 `postgres` / `postgresql` / `pg`（自动归一化为 `postgres`）。
+PostgreSQL 快照可用 `role` 代替 `user`，`dialect` 支持 `postgres` / `postgresql` / `pg`（自动归一化为 `postgres`）。`config` 为可选段（三个字段均可缺省）；`dbaudit collect` 产物额外包含 `simulated=false`、`collected_at`，可选查询失败时包含 `collection_warnings`。
 
 ## 8. CLI 与退出码
 
@@ -181,17 +216,19 @@ PostgreSQL 快照可用 `role` 代替 `user`，`dialect` 支持 `postgres` / `po
 | `ubuntuguard dbaudit audit --input snapshot.json` | 审计自定义快照 |
 | `ubuntuguard dbaudit drill --dialect postgres --out scripts/drill.sh` | 生成演练脚本（`--db-name`、`--backup-dir` 可选） |
 | `ubuntuguard dbaudit report --sample mysql --format html --out report.html` | 导出等保报告（`markdown` / `html` / `json`） |
+| `ubuntuguard dbaudit collect --dialect mysql --host 127.0.0.1 --user audit_ro --out snapshot.json` | 经本机 `mysql` 客户端只读采集快照（口令由 `--password-env` 指定环境变量，默认 `MYSQL_PWD`；`--hostname`、`--database`、`--port` 可选） |
+| `ubuntuguard dbaudit collect --dialect postgres --user audit_ro --database mes --last-backup-at ... --last-drill-at ... --out pg.json` | 经本机 `psql` 客户端采集；备份/演练时间可通过 `--last-backup-at` / `--last-drill-at` / `--backup-schedule` 补充 |
 | `ubuntuguard dbaudit` | 缺少子动作 → `ExitCode.USAGE = 2` |
 
-退出码：`0 OK`；`2 USAGE`；`4 AUDIT_FINDINGS`（仅 `--fail-on` 命中时）。
+退出码：`0 OK`；`1 INTERNAL`（采集执行失败，如连接/查询报错）；`2 USAGE`；`4 AUDIT_FINDINGS`（仅 `--fail-on` 命中时）；`8 MISSING_DEPENDENCY`（本机缺少 `mysql`/`psql` 客户端）。
 
 ## 9. 测试与示例产物
 
-- `tests/unit/test_db_audit.py`：12 个测试，覆盖 MySQL/PostgreSQL 账号规则、健康规则与正常静默、备份规则（缺失/过期/新鲜）、内置样例、快照容错解析、等保 Markdown/HTML 内容与 XSS 转义、演练脚本关键命令、CLI audit/drill/report/自定义输入/退出码/缺少动作。
-- 全量回归：`pytest tests -q` → **186 passed**。
+- `tests/unit/test_db_audit.py`：18 个测试，覆盖 MySQL/PostgreSQL 账号规则、健康规则与正常静默、备份规则（缺失/过期/新鲜）、内置样例、快照容错解析、等保 Markdown/HTML 内容与 XSS 转义、演练脚本关键命令、CLI audit/drill/report/自定义输入/退出码/缺少动作；M6 新增配置规则与旧快照兼容、采集解析函数、MySQL/PostgreSQL 采集端到端（伪 runner）、缺失 CLI 依赖识别、CLI `collect` 产物复用审计。
+- 全量回归：`pytest tests -q` → **192 passed**。
 - 示例产物：
   - `examples/db-backup-drill-mysql.sh`、`examples/db-backup-drill-postgres.sh`
-  - `examples/dengbao-report-demo.html`、`examples/dengbao-report-demo.md`
+  - `examples/dengbao-report-demo.html`、`examples/dengbao-report-demo.md`（已按 M6 样例快照重新生成）
 
 ## 10. 相关文档
 

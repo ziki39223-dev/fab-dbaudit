@@ -7,7 +7,16 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .models import BackupInfo, DbAccount, DbHealth, DbSnapshot, LockWait, LongTransaction, SlowQuery
+from .models import (
+    BackupInfo,
+    DbAccount,
+    DbConfig,
+    DbHealth,
+    DbSnapshot,
+    LockWait,
+    LongTransaction,
+    SlowQuery,
+)
 
 # 内置模拟样例（虚拟数据，用于演示与自测，不代表真实生产库）
 SAMPLE_SNAPSHOTS: dict[str, dict[str, Any]] = {
@@ -62,6 +71,7 @@ SAMPLE_SNAPSHOTS: dict[str, dict[str, Any]] = {
                 {"pid": 998, "duration_sec": 120.0, "user": "app_mes", "state": "RUNNING"}
             ],
         },
+        "config": {"bind_address": "0.0.0.0", "local_infile": True},
         "backup": {
             "enabled": True,
             "last_backup_at": "2026-12-20T02:00:00+00:00",
@@ -110,6 +120,7 @@ SAMPLE_SNAPSHOTS: dict[str, dict[str, Any]] = {
             "lock_waits": [],
             "long_transactions": [],
         },
+        "config": {"ssl": False},
         "backup": {"enabled": False},
     },
 }
@@ -119,6 +130,14 @@ def _tuple_str(value: Any) -> tuple[str, ...]:
     if isinstance(value, (list, tuple)):
         return tuple(str(item) for item in value)
     return ()
+
+
+def _opt_bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "t", "true", "y", "yes", "on"}
 
 
 def snapshot_from_dict(data: dict[str, Any]) -> DbSnapshot:
@@ -187,6 +206,17 @@ def snapshot_from_dict(data: dict[str, Any]) -> DbSnapshot:
         schedule=str(backup_raw.get("schedule", "")),
     )
 
+    config_raw = data.get("config", {}) or {}
+    config = DbConfig(
+        bind_address=(
+            str(config_raw["bind_address"])
+            if config_raw.get("bind_address") is not None
+            else None
+        ),
+        local_infile=_opt_bool(config_raw.get("local_infile")),
+        ssl=_opt_bool(config_raw.get("ssl")),
+    )
+
     return DbSnapshot(
         dialect=dialect,
         hostname=str(data.get("hostname", "unknown-host")),
@@ -194,6 +224,7 @@ def snapshot_from_dict(data: dict[str, Any]) -> DbSnapshot:
         health=health,
         pg_hba_rules=_tuple_str(data.get("pg_hba", [])),
         backup=backup,
+        config=config,
         simulated=bool(data.get("simulated", False)),
     )
 

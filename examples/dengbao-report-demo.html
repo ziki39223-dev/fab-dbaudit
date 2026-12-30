@@ -35,19 +35,19 @@
   <h1>Fab 主机与数据库合规检查报告</h1>
   <div class="meta">
     依据标准：GB/T 22239-2019 信息安全技术 网络安全等级保护基本要求（等保 2.0）<br />
-    审计对象：db-mes-01 (simulated)（mysql） · 生成时间：2026-12-28T07:48:16+00:00 ·
+    审计对象：db-mes-01 (simulated)（mysql） · 生成时间：2026-12-30T02:03:05+00:00 ·
     快照类型：离线模拟快照
   </div>
 
   <h2>一、总体结论</h2>
-  <p>综合得分：<span class="score">15/100</span>（不符合）</p>
-  <p class="meta">账号审计数量：4 · 发现问题总数：11</p>
-  <table><thead><tr><th>严重级别</th><th>数量</th></tr></thead><tbody><tr><td>critical</td><td>1</td></tr><tr><td>high</td><td>3</td></tr><tr><td>medium</td><td>7</td></tr><tr><td>low</td><td>0</td></tr><tr><td>info</td><td>0</td></tr></tbody></table>
+  <p>综合得分：<span class="score">0/100</span>（不符合）</p>
+  <p class="meta">账号审计数量：4 · 发现问题总数：13</p>
+  <table><thead><tr><th>严重级别</th><th>数量</th></tr></thead><tbody><tr><td>critical</td><td>1</td></tr><tr><td>high</td><td>4</td></tr><tr><td>medium</td><td>8</td></tr><tr><td>low</td><td>0</td></tr><tr><td>info</td><td>0</td></tr></tbody></table>
 
   <h2>二、等保控制项检查结果</h2>
   <table>
     <thead><tr><th>控制项</th><th>要求</th><th>结论</th><th>问题数</th></tr></thead>
-    <tbody><tr><td>8.1.4.1 身份鉴别</td><td>对登录数据库的用户进行身份标识和鉴别，启用强口令与加密认证。</td><td class="ng">不符合</td><td>1</td></tr><tr><td>8.1.4.2 访问控制</td><td>按最小权限原则分配账号权限，限制远程访问、匿名账号与通配主机授权。</td><td class="ng">不符合</td><td>4</td></tr><tr><td>8.1.4.3 安全审计与运维巡检</td><td>对慢查询、连接数、锁等待与长事务进行巡检和审计，保障业务稳定。</td><td class="ng">不符合</td><td>4</td></tr><tr><td>8.1.4.4 数据备份恢复</td><td>定期备份数据库，并在演练环境验证备份可恢复性（恢复演练）。</td><td class="ng">不符合</td><td>2</td></tr></tbody>
+    <tbody><tr><td>8.1.4.1 身份鉴别</td><td>对登录数据库的用户进行身份标识和鉴别，启用强口令与加密认证。</td><td class="ng">不符合</td><td>1</td></tr><tr><td>8.1.4.2 访问控制</td><td>按最小权限原则分配账号权限，限制远程访问、匿名账号与通配主机授权。</td><td class="ng">不符合</td><td>6</td></tr><tr><td>8.1.4.3 安全审计与运维巡检</td><td>对慢查询、连接数、锁等待与长事务进行巡检和审计，保障业务稳定。</td><td class="ng">不符合</td><td>4</td></tr><tr><td>8.1.4.4 数据备份恢复</td><td>定期备份数据库，并在演练环境验证备份可恢复性（恢复演练）。</td><td class="ng">不符合</td><td>2</td></tr></tbody>
   </table>
 
   <h2>三、问题明细与整改建议</h2>
@@ -56,6 +56,8 @@
 <div class="finding"><div class="finding-head"><span class="badge sev-high">HIGH</span> <strong>MySQL 账号以通配主机开放高权限：root@%</strong><span class="rule-id">DB-MYSQL-WILDCARD-PRIVILEGE · 等保 8.1.4.2</span></div><div class="evidence">证据：<code>{&quot;host&quot;: &quot;%&quot;, &quot;privileges&quot;: [&quot;ALL PRIVILEGES&quot;, &quot;GRANT OPTION&quot;], &quot;user&quot;: &quot;root&quot;}</code></div><div class="remediation">整改建议：把 host 收敛到应用网段（如 10.10.%），并按最小权限拆分业务账号。</div></div>
 <div class="finding"><div class="finding-head"><span class="badge sev-medium">MEDIUM</span> <strong>MySQL 账号拥有 GRANT OPTION：root@localhost</strong><span class="rule-id">DB-MYSQL-GRANT-OPTION · 等保 8.1.4.2</span></div><div class="evidence">证据：<code>{&quot;host&quot;: &quot;localhost&quot;, &quot;user&quot;: &quot;root&quot;}</code></div><div class="remediation">整改建议：回收 GRANT OPTION 权限，最小化授权管理面。</div></div>
 <div class="finding"><div class="finding-head"><span class="badge sev-critical">CRITICAL</span> <strong>MySQL 账号未设置密码：report@%</strong><span class="rule-id">DB-MYSQL-EMPTY-PASSWORD · 等保 8.1.4.1</span></div><div class="evidence">证据：<code>{&quot;host&quot;: &quot;%&quot;, &quot;password_set&quot;: false, &quot;user&quot;: &quot;report&quot;}</code></div><div class="remediation">整改建议：立即为账号设置强密码，或锁定/删除无用账号。</div></div>
+<div class="finding"><div class="finding-head"><span class="badge sev-high">HIGH</span> <strong>MySQL 监听地址为通配地址：0.0.0.0</strong><span class="rule-id">DB-MYSQL-BIND-WILDCARD · 等保 8.1.4.2</span></div><div class="evidence">证据：<code>{&quot;bind_address&quot;: &quot;0.0.0.0&quot;}</code></div><div class="remediation">整改建议：在 my.cnf 设置 bind-address 为业务网段/回环地址（如 10.10.0.5），并用防火墙限制 3306 来源。</div></div>
+<div class="finding"><div class="finding-head"><span class="badge sev-medium">MEDIUM</span> <strong>MySQL 启用了 local_infile</strong><span class="rule-id">DB-MYSQL-LOCAL-INFILE · 等保 8.1.4.2</span></div><div class="evidence">证据：<code>{&quot;local_infile&quot;: true}</code></div><div class="remediation">整改建议：设置 local_infile=OFF；确需导入时在受控窗口临时开启，并避免授予业务账号 FILE 权限。</div></div>
 <div class="finding"><div class="finding-head"><span class="badge sev-medium">MEDIUM</span> <strong>数据库连接数使用率过高：86%</strong><span class="rule-id">DB-HEALTH-CONNECTIONS-HIGH · 等保 8.1.4.3</span></div><div class="evidence">证据：<code>{&quot;active_connections&quot;: 180, &quot;current_connections&quot;: 430, &quot;max_connections&quot;: 500, &quot;usage_percent&quot;: 86.0}</code></div><div class="remediation">整改建议：排查连接泄漏（应用连接池空闲回收、sleep 连接清理），必要时调整 max_connections。</div></div>
 <div class="finding"><div class="finding-head"><span class="badge sev-medium">MEDIUM</span> <strong>发现慢查询（耗时 12.5s）</strong><span class="rule-id">DB-HEALTH-SLOW-QUERY · 等保 8.1.4.3</span></div><div class="evidence">证据：<code>{&quot;db&quot;: &quot;mes&quot;, &quot;duration_sec&quot;: 12.5, &quot;sql&quot;: &quot;SELECT l.lot_no, r.created_at FROM lot l JOIN lot_record r ON r.lot_id = l.id WHERE r.step_code = &#x27;METRO&#x27; ORDER BY r.created_at DESC LIMIT 5000&quot;, &quot;threshold_sec&quot;: 2.0, &quot;user&quot;: &quot;report&quot;}</code></div><div class="remediation">整改建议：结合 EXPLAIN 分析执行计划、补充索引或拆分大查询，开启慢查询日志持续跟踪。</div></div>
 <div class="finding"><div class="finding-head"><span class="badge sev-high">HIGH</span> <strong>发现锁等待（等待 35.0s）</strong><span class="rule-id">DB-HEALTH-LOCK-WAIT · 等保 8.1.4.3</span></div><div class="evidence">证据：<code>{&quot;blocking_pid&quot;: 998, &quot;relation&quot;: &quot;lot_record&quot;, &quot;wait_sec&quot;: 35.0, &quot;waiting_pid&quot;: 1024}</code></div><div class="remediation">整改建议：定位阻塞会话（SHOW PROCESSLIST / pg_stat_activity），确认长事务并评估 kill 或分批提交。</div></div>

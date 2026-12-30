@@ -8,15 +8,39 @@
 | 项 | 说明 |
 |---|---|
 | 运行方式 | 在 UbuntuGuard 仓库根目录执行，或安装后使用 `ubuntuguard` 命令；Windows 下可用 `python -m ubuntuguard`（需 `PYTHONPATH=src` 或已 `pip install -e .`） |
-| 依赖 | Python ≥ 3.10、PyYAML；执行演练脚本的机器需有 `mysqldump`/`mysql` 或 `pg_dump`/`pg_restore`/`psql` |
-| 快照来源 | 离线 JSON 快照（手工/巡检采集），或 `--sample mysql|postgres` 内置模拟样例（演示/自测） |
-| 安全边界 | 审计和报告只读离线快照；整改 SQL 必须在测试库验证并走变更审批后再上生产；演练脚本只针对演练/演示库 |
+| 依赖 | Python ≥ 3.10、PyYAML；执行演练脚本或 `dbaudit collect` 的机器需有 `mysqldump`/`mysql` 或 `pg_dump`/`pg_restore`/`psql` |
+| 快照来源 | `ubuntuguard dbaudit collect` 只读采集（授权测试/预发库）、离线 JSON 快照（手工/巡检整理），或 `--sample mysql|postgres` 内置模拟样例（演示/自测） |
+| 安全边界 | 采集器通过本机 CLI 执行只读查询，口令只从环境变量读取且不写入快照；审计和报告只读快照；整改 SQL 必须在测试库验证并走变更审批后再上生产；演练脚本只针对演练/演示库 |
 
 ---
 
 ## SOP-01 准备数据库审计快照
 
-1. 采集或整理数据库快照 JSON，字段如下（可参考 `docs/DB_AUDIT_ARCHITECTURE.md` 第 7 节完整样例）：
+### 方式 A：只读采集真实数据库（M6 推荐）
+
+1. 准备只读采集账号（MySQL 需可读 `mysql.user` 与 `sys.innodb_lock_waits`；PostgreSQL 查询 `pg_authid`/`pg_hba_file_rules` 建议使用 `pg_monitor` 或 DBA 只读账号），口令只放环境变量：
+   ```bash
+   export MYSQL_PWD='<只读账号口令>'
+   ubuntuguard dbaudit collect --dialect mysql --host 127.0.0.1 --port 3306 \
+     --user audit_ro --hostname db-mes-01 --out snapshot.json
+
+   export PGPASSWORD='<只读账号口令>'
+   ubuntuguard dbaudit collect --dialect postgres --host 127.0.0.1 --port 5432 \
+     --user audit_ro --database mes --hostname pg-mes-01 \
+     --last-backup-at 2026-12-28T02:00:00+00:00 --last-drill-at 2026-12-20T02:00:00+00:00 \
+     --out pg-snapshot.json
+   ```
+   - 也可用 `--password-env CUSTOM_PWD` 指定读取口令的环境变量；
+   - 备份/演练时间由外部备份系统提供时通过 `--last-backup-at`、`--last-drill-at`、`--backup-schedule` 补充；不提供则 `backup.enabled=false`，审计会提示 `DB-BACKUP-*`；
+   - 产物带 `simulated=false`、`collected_at`；慢查询/锁等待/长事务/`pg_hba` 等可选查询失败不中断采集，记录在 `collection_warnings`（命令输出会打印 warning）。
+2. 校验退出码与产物：
+   - 退出码 `0` 成功；`8` 本机未安装 `mysql`/`psql` 客户端；`1` 连接或查询失败（检查网络、账号权限、客户端版本，MySQL 锁等待查询依赖 `sys` 库即 MySQL 8.0）。
+   - 检查 `snapshot.json` 的 `dialect`、`hostname`、`simulated=false`、账号数量与 `collection_warnings`。
+3. 直接进入 SOP-02 审计：`ubuntuguard --json dbaudit audit --input snapshot.json --fail-on high`。
+
+### 方式 B：手工整理离线快照
+
+1. 整理数据库快照 JSON，字段如下（可参考 `docs/DB_AUDIT_ARCHITECTURE.md` 第 7 节完整样例）：
    - `dialect`：`mysql` 或 `postgres`
    - `hostname`：实例标识
    - `accounts`：账号/角色数组
@@ -24,6 +48,7 @@
      - PostgreSQL：`role`（或 `user`）、`password_set`、`is_superuser`、`can_create_role`、`can_create_db`、`locked`
    - `pg_hba`：PostgreSQL `pg_hba.conf` 规则字符串数组（非 PostgreSQL 可省略）
    - `health`：`max_connections`、`current_connections`、`active_connections`、`slow_queries[]`、`lock_waits[]`、`long_transactions[]`
+   - `config`（可选）：`bind_address`、`local_infile`、`ssl`；缺省字段不参与配置规则判定
    - `backup`：`enabled`、`last_backup_at`、`last_restore_drill_at`、`schedule`
 2. 校验要点：
    - `password_set` 真实反映是否已设置口令（空字符串/无口令为 `false`）；
@@ -66,6 +91,9 @@
 | `DB-PG-CREATE-ROLE` / `DB-PG-CREATE-DB` | 普通角色可建角色/建库 | MEDIUM |
 | `DB-PG-NO-PASSWORD` | 登录角色未设密码 | HIGH |
 | `DB-PG-TRUST-HBA` | `pg_hba` 存在 `all all ... trust` | HIGH |
+| `DB-MYSQL-BIND-WILDCARD` | `config.bind_address` 为通配地址（0.0.0.0 / :: / *） | HIGH |
+| `DB-MYSQL-LOCAL-INFILE` | `config.local_infile=true` | MEDIUM |
+| `DB-PG-SSL-OFF` | `config.ssl=false` | MEDIUM |
 | `DB-HEALTH-CONNECTIONS-HIGH` | 连接使用率 ≥ 75% | MEDIUM（≥ 90% HIGH） |
 | `DB-HEALTH-SLOW-QUERY` | 慢查询 ≥ 2s | MEDIUM（≥ 30s HIGH） |
 | `DB-HEALTH-LOCK-WAIT` | 存在锁等待 | MEDIUM（≥ 30s HIGH） |
@@ -91,6 +119,8 @@
 | `DB-MYSQL-ANON-ACCOUNT` | `DROP USER ''@'%';` |
 | `DB-MYSQL-GRANT-OPTION` | `REVOKE GRANT OPTION ON *.* FROM 'root'@'%';` |
 | `DB-MYSQL-WILDCARD-PRIVILEGE` | 限定来源网段 `RENAME USER 'app_mes'@'%' TO 'app_mes'@'10.10.%';`，回收多余权限 `REVOKE ALL PRIVILEGES, GRANT OPTION FROM ...; GRANT SELECT, INSERT, UPDATE, DELETE ON mes.* TO ...;` |
+| `DB-MYSQL-BIND-WILDCARD` | `my.cnf` 设置 `bind-address = 10.10.0.5`（或 `127.0.0.1`），重启后确认 `SHOW GLOBAL VARIABLES LIKE 'bind_address';`，并用防火墙限制 3306 来源 |
+| `DB-MYSQL-LOCAL-INFILE` | `SET GLOBAL local_infile = OFF;` 并在 `my.cnf` 固化 `local_infile=OFF`；回收业务账号 `FILE` 权限 |
 
 ### PostgreSQL
 
@@ -100,6 +130,7 @@
 | `DB-PG-CREATE-ROLE` / `DB-PG-CREATE-DB` | `ALTER ROLE role_mgr NOCREATEROLE;`、`ALTER ROLE app_mes NOCREATEDB;` |
 | `DB-PG-NO-PASSWORD` | `ALTER ROLE readonly PASSWORD '<强口令>';` 或 `ALTER ROLE readonly NOLOGIN;` |
 | `DB-PG-TRUST-HBA` | 修改 `pg_hba.conf` 对应行 `trust` → `scram-sha-256`（本机保留 `peer`），校验后 `SELECT pg_reload_conf();` |
+| `DB-PG-SSL-OFF` | `postgresql.conf` 设置 `ssl = on` 并部署证书，`pg_hba.conf` 远程连接使用 `hostssl`，重载后 `SHOW ssl;` 应为 `on` |
 
 验证闭环：整改完成后重新生成快照 → `ubuntuguard --json dbaudit audit --input snapshot.json --fail-on high` → 退出码应为 `0` 且对应规则不再出现。
 
@@ -216,10 +247,11 @@ flowchart LR
 
 ### 每次审计 / 每季度自查清单
 
-- [ ] 快照已明确标注来源（测试库/离线样例，`simulated` 标识正确）
+- [ ] 快照已明确标注来源（`dbaudit collect` 采集为 `simulated=false`；离线样例为 `true`），`collection_warnings` 为空或已说明
 - [ ] `dbaudit audit` 无 CRITICAL / HIGH 未说明项
 - [ ] 所有 MySQL / PostgreSQL 账号最小权限，无空密码、无匿名账号、无 `%` 高权限
 - [ ] `pg_hba.conf` 无 `all all trust`
+- [ ] 数据库配置合规：MySQL `bind_address` 非通配、`local_infile=OFF`；PostgreSQL `ssl=on`（对应规则无 finding）
 - [ ] 连接数使用率 < 75%，无 ≥ 30s 锁等待，无 ≥ 300s 长事务，慢查询已优化登记
 - [ ] 备份策略启用且最近备份 ≤ 1 天
 - [ ] 近 90 天完成过恢复演练，演练记录已归档并回写快照

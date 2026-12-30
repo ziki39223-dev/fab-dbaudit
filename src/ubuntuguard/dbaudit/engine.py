@@ -8,7 +8,14 @@ from typing import Any
 
 from ..models import Finding
 from .models import DbSnapshot
-from .rules import audit_backup, audit_db_health, audit_mysql_accounts, audit_postgres_accounts
+from .rules import (
+    audit_backup,
+    audit_db_health,
+    audit_mysql_accounts,
+    audit_mysql_config,
+    audit_postgres_accounts,
+    audit_postgres_config,
+)
 
 SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
 
@@ -33,8 +40,10 @@ def run_db_audit(
     findings: list[Finding] = []
     if snapshot.dialect == "postgres":
         findings.extend(audit_postgres_accounts(snapshot.accounts, snapshot.pg_hba_rules))
+        findings.extend(audit_postgres_config(snapshot.config))
     else:
         findings.extend(audit_mysql_accounts(snapshot.accounts))
+        findings.extend(audit_mysql_config(snapshot.config))
     findings.extend(audit_db_health(snapshot.health, slow_query_threshold_sec=slow_query_threshold_sec))
     findings.extend(audit_backup(snapshot, now=now))
 
